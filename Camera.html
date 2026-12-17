@@ -66,13 +66,33 @@ el('capture').onclick=()=>{
   status('Foto berhasil diambil. Tekan Gunakan Foto Ini untuk mengirim foto ke formulir absensi.');
 };
 el('retake').onclick=()=>{imageData='';video.style.display='block';canvas.style.display='none';el('capture').disabled=false;el('retake').disabled=true;el('use').disabled=true;status('Silakan ambil foto ulang.')};
-el('use').onclick=()=>{
-  if(!imageData)return;
-  if(!window.opener){status('Halaman kamera tidak dibuka dari formulir absensi. Kembali ke formulir dan tekan Buka Kamera HP.');return}
-  window.opener.postMessage({type:'SELFIE_CAPTURED',photoDataUrl:imageData},'*');
-  status('Foto dikirim ke formulir absensi. Kembali ke tab formulir untuk memeriksa dan mengirim absensi.');
+
+el('use').onclick = () => {
+  if (!imageData) return;
+
+  if (!window.opener) {
+    status('Formulir absensi tidak ditemukan. Silakan kembali ke formulir.');
+    return;
+  }
+
+  // Kirim foto ke tab formulir
+  window.opener.postMessage({
+    type: 'SELFIE_CAPTURED',
+    photoDataUrl: imageData
+  }, '*');
+
+  status('Foto berhasil dikirim. Kembali ke formulir absensi.');
+
   stop();
-  el('use').disabled=true;
+  el('use').disabled = true;
+
+  // Fokuskan kembali tab formulir
+  window.opener.focus();
+
+  // Tutup tab kamera setelah foto dikirim
+  setTimeout(() => {
+    window.close();
+  }, 500);
 };
 window.addEventListener('pagehide',stop);
 </script></body></html>
