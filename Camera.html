@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kamera Selfie - SDN Karang Anyar 01</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fb;font-family:Arial,sans-serif;color:#172033}
+main{max-width:560px;margin:auto;padding:16px 12px 30px}
+header{background:#12305a;color:white;padding:20px;border-radius:15px;margin-bottom:14px}
+h2{font-size:20px;margin:0 0 5px}p{font-size:13px;line-height:1.5;margin:0}
+.card{background:white;padding:16px;border-radius:15px;box-shadow:0 4px 16px #12305a12}
+video,canvas{width:100%;border-radius:12px;background:#111;display:block}
+canvas{display:none}
+button{width:100%;padding:14px;border:0;border-radius:10px;font-size:15px;font-weight:bold;margin-top:10px}
+.primary{background:#155eef;color:white}.green{background:#16834a;color:white}.light{background:#e8eef8;color:#17365f}
+button:disabled{opacity:.5}.status{font-size:13px;color:#64748b;margin-top:10px;line-height:1.5}
+</style></head>
+<body><main>
+<header><h2>Kamera Selfie</h2><p>SDN Karang Anyar 01 · Ambil foto untuk absensi kehadiran.</p></header>
+<section class="card">
+<video id="video" autoplay playsinline muted></video>
+<canvas id="canvas"></canvas>
+<button id="start" class="primary">AKTIFKAN KAMERA</button>
+<button id="switch" class="light" disabled>GANTI KAMERA</button>
+<button id="capture" class="green" disabled>AMBIL FOTO</button>
+<button id="retake" class="light" disabled>ULANGI FOTO</button>
+<button id="use" class="green" disabled>GUNAKAN FOTO INI</button>
+<div id="status" class="status">Tekan Aktifkan Kamera dan izinkan akses kamera di Chrome.</div>
+</section></main>
+<script>
+let stream=null, facing='user', imageData='';
+const video=document.getElementById('video'),canvas=document.getElementById('canvas');
+const ctx=canvas.getContext('2d'),statusEl=document.getElementById('status');
+const el=id=>document.getElementById(id);
+function status(t){statusEl.textContent=t}
+function stop(){if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}}
+async function startCamera(){
+  stop();
+  if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    status('Browser tidak menyediakan akses kamera. Pastikan halaman dibuka dengan HTTPS di Chrome terbaru.');return;
+  }
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:facing},width:{ideal:1280},height:{ideal:1280}}});
+    video.srcObject=stream;video.style.display='block';canvas.style.display='none';
+    await video.play();el('capture').disabled=false;el('switch').disabled=false;
+    el('retake').disabled=true;el('use').disabled=true;imageData='';
+    status('Kamera aktif. Posisikan wajah dengan jelas lalu tekan Ambil Foto.');
+  }catch(e){
+    let reason=e.name==='NotAllowedError'?'Izin kamera ditolak atau diblokir. Buka ikon pengaturan situs di Chrome, izinkan Kamera, lalu muat ulang.':
+      e.name==='NotFoundError'?'Kamera tidak ditemukan pada perangkat.':
+      e.name==='NotReadableError'?'Kamera sedang digunakan aplikasi lain. Tutup aplikasi kamera/WhatsApp lalu coba lagi.':
+      'Kamera gagal dibuka ('+e.name+'): '+e.message;
+    status(reason);
+  }
+}
+el('start').onclick=startCamera;
+el('switch').onclick=()=>{facing=facing==='user'?'environment':'user';startCamera()};
+el('capture').onclick=()=>{
+  if(!video.videoWidth){status('Kamera belum siap.');return}
+  const scale=Math.min(1,1280/video.videoWidth);
+  canvas.width=Math.round(video.videoWidth*scale);canvas.height=Math.round(video.videoHeight*scale);
+  ctx.drawImage(video,0,0,canvas.width,canvas.height);
+  imageData=canvas.toDataURL('image/jpeg',0.78);
+  video.style.display='none';canvas.style.display='block';
+  el('capture').disabled=true;el('retake').disabled=false;el('use').disabled=false;
+  status('Foto berhasil diambil. Tekan Gunakan Foto Ini untuk mengirim foto ke formulir absensi.');
+};
+el('retake').onclick=()=>{imageData='';video.style.display='block';canvas.style.display='none';el('capture').disabled=false;el('retake').disabled=true;el('use').disabled=true;status('Silakan ambil foto ulang.')};
+el('use').onclick=()=>{
+  if(!imageData)return;
+  if(!window.opener){status('Halaman kamera tidak dibuka dari formulir absensi. Kembali ke formulir dan tekan Buka Kamera HP.');return}
+  window.opener.postMessage({type:'SELFIE_CAPTURED',photoDataUrl:imageData},'*');
+  status('Foto dikirim ke formulir absensi. Kembali ke tab formulir untuk memeriksa dan mengirim absensi.');
+  stop();
+  el('use').disabled=true;
+};
+window.addEventListener('pagehide',stop);
+</script></body></html>
