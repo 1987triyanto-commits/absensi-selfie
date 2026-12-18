@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Absensi Selfie - SDN Karang Anyar 01</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fb;color:#172033;font-family:Arial,sans-serif}
+.wrap{max-width:620px;margin:auto;padding:15px 12px 35px}
+header{background:linear-gradient(135deg,#12305a,#1766b1);color:white;padding:22px;border-radius:16px;margin-bottom:14px}
+header h1{font-size:21px;margin:0 0 6px}header p{font-size:14px;margin:0;opacity:.9}
+.card{background:#fff;border-radius:15px;padding:17px;margin-bottom:14px;box-shadow:0 4px 16px #12305a12}
+label{display:block;font-size:14px;font-weight:bold;margin:13px 0 7px}
+input,select{width:100%;padding:12px;border:1px solid #cbd5e1;border-radius:9px;font-size:16px;background:white}
+button{width:100%;border:0;border-radius:10px;padding:14px;font-size:15px;font-weight:bold;margin-top:10px}
+button:disabled{opacity:.5}.blue{background:#155eef;color:white}.green{background:#16834a;color:white}.gray{background:#e8eef8;color:#17365f}
+video,canvas,img{width:100%;max-height:390px;object-fit:contain;border-radius:11px;background:#111;display:block}
+canvas,#photoPreview{display:none}
+.hint{font-size:12px;line-height:1.5;color:#64748b;margin-top:8px}
+.status{display:none;padding:12px;border-radius:9px;margin-top:12px;font-size:14px;line-height:1.5}
+.ok{display:block;background:#e8f7ee;color:#126239}.err{display:block;background:#fff0f0;color:#a12626}
+.consent{display:flex;gap:8px;align-items:flex-start;font-weight:normal!important}.consent input{width:auto;margin-top:2px}
+#uploadFrame{display:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header><h1>Absensi Kehadiran dengan Selfie</h1><p>SDN Karang Anyar 01</p></header>
+
+<section class="card">
+<h3 style="margin:0 0 6px">Identitas Kehadiran</h3>
+<label>Nama lengkap *</label><input id="fullName" maxlength="100" placeholder="Masukkan nama lengkap">
+<label>NIP / NIK / NIS (opsional)</label><input id="identityNumber" maxlength="40" placeholder="Masukkan nomor identitas">
+<label>Kategori *</label>
+<select id="category"><option value="">Pilih kategori</option><option>Guru</option><option>Tenaga Kependidikan</option><option>Siswa</option><option>Orang Tua/Wali</option><option>Tamu</option><option>Peserta Kegiatan</option></select>
+<label>Nama kegiatan *</label><input id="eventName" maxlength="150" placeholder="Contoh: Rapat, upacara, pelatihan">
+</section>
+
+<section class="card">
+<h3 style="margin:0 0 8px">Ambil Foto Selfie</h3>
+<video id="video" autoplay playsinline muted></video>
+<canvas id="canvas"></canvas>
+<img id="photoPreview" alt="Pratinjau foto selfie">
+<button id="start" class="blue" type="button">AKTIFKAN KAMERA</button>
+<button id="switch" class="gray" type="button" disabled>GANTI KAMERA</button>
+<button id="capture" class="green" type="button" disabled>AMBIL FOTO</button>
+<button id="retake" class="gray" type="button" disabled>ULANGI FOTO</button>
+<div id="photoStatus" class="hint">Kamera dan formulir berada pada satu halaman. Tidak perlu berpindah tab.</div>
+</section>
+
+<section class="card">
+<label class="consent"><input type="checkbox" id="consent"><span>Saya menyetujui foto selfie dan data kehadiran disimpan oleh SDN Karang Anyar 01 untuk administrasi kehadiran.</span></label>
+<button id="submit" class="green" disabled>KIRIM ABSENSI</button>
+<div id="message" class="status"></div>
+</section>
+
+<!-- Form POST menuju Web App Apps Script dalam iframe tersembunyi -->
+<iframe name="uploadFrame" id="uploadFrame"></iframe>
+<form id="uploadForm" method="post" target="uploadFrame" style="display:none">
+<input name="fullName" id="fName">
+<input name="identityNumber" id="fIdentity">
+<input name="category" id="fCategory">
+<input name="eventName" id="fEvent">
+<input name="photoBase64" id="fPhoto">
+<input name="latitude" id="fLat">
+<input name="longitude" id="fLng">
+<input name="accuracy" id="fAccuracy">
+</form>
+</div>
+
+<script>
+/* GANTI URL DI BAWAH INI dengan URL Web App Apps Script hasil Deploy yang berakhiran /exec. */
+const APPS_SCRIPT_URL = 'PASTE_URL_WEB_APP_APPS_SCRIPT_DI_SINI';
+
+let stream=null, facing='user', photoDataUrl='', gps={latitude:'',longitude:'',accuracy:''};
+const $=id=>document.getElementById(id);
+function setStatus(el,text,type){el.textContent=text;el.className='status '+(type==='ok'?'ok':'err')}
+function updateReady(){
+  $('submit').disabled=!(photoDataUrl && $('fullName').value.trim() && $('category').value &&
+    $('eventName').value.trim() && $('consent').checked);
+}
+function stopCamera(){if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}}
+
+async function startCamera(){
+  stopCamera();
+  if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    $('photoStatus').textContent='Browser tidak mendukung kamera. Buka halaman HTTPS ini melalui Chrome terbaru.';return;
+  }
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({
+      audio:false,video:{facingMode:{ideal:facing},width:{ideal:1280},height:{ideal:1280}}
+    });
+    $('video').srcObject=stream;
+    await $('video').play();
+    $('video').style.display='block';$('canvas').style.display='none';$('photoPreview').style.display='none';
+    $('capture').disabled=false;$('switch').disabled=false;$('retake').disabled=true;
+    photoDataUrl='';
+    $('photoStatus').textContent='Kamera aktif. Posisikan wajah lalu tekan AMBIL FOTO.';
+    updateReady();
+  }catch(e){
+    $('photoStatus').textContent='Kamera gagal dibuka ('+e.name+'): '+e.message+'. Periksa izin kamera Chrome.';
+  }
+}
+$('start').onclick=startCamera;
+$('switch').onclick=()=>{facing=facing==='user'?'environment':'user';startCamera()};
+$('capture').onclick=()=>{
+  const v=$('video'),c=$('canvas');
+  if(!v.videoWidth){$('photoStatus').textContent='Kamera belum siap.';return}
+  const scale=Math.min(1,1000/v.videoWidth);
+  c.width=Math.round(v.videoWidth*scale);c.height=Math.round(v.videoHeight*scale);
+  c.getContext('2d').drawImage(v,0,0,c.width,c.height);
+  photoDataUrl=c.toDataURL('image/jpeg',0.68);
+  $('photoPreview').src=photoDataUrl;
+  $('video').style.display='none';c.style.display='none';$('photoPreview').style.display='block';
+  $('capture').disabled=true;$('retake').disabled=false;
+  $('photoStatus').textContent='Foto berhasil diambil dan siap dikirim.';
+  updateReady();
+};
+$('retake').onclick=()=>{
+  photoDataUrl='';$('photoPreview').style.display='none';$('video').style.display='block';
+  $('capture').disabled=false;$('retake').disabled=true;
+  $('photoStatus').textContent='Silakan ambil ulang foto.';updateReady();
+};
+
+['fullName','identityNumber','category','eventName','consent'].forEach(id=>{
+  $(id).addEventListener('input',updateReady);$(id).addEventListener('change',updateReady);
+});
+if(navigator.geolocation){
+  navigator.geolocation.getCurrentPosition(p=>{
+    gps.latitude=p.coords.latitude;gps.longitude=p.coords.longitude;gps.accuracy=Math.round(p.coords.accuracy);
+  },()=>{}, {enableHighAccuracy:true,timeout:7000,maximumAge:0});
+}
+
+$('submit').onclick=()=>{
+  updateReady();if($('submit').disabled)return;
+  if(APPS_SCRIPT_URL.indexOf('/exec')===-1){
+    setStatus($('message'),'Administrator belum memasukkan URL Web App Apps Script pada APPS_SCRIPT_URL.','err');return;
+  }
+  $('submit').disabled=true;$('submit').textContent='MENGIRIM FOTO DAN ABSENSI...';
+  $('fName').value=$('fullName').value.trim();
+  $('fIdentity').value=$('identityNumber').value.trim();
+  $('fCategory').value=$('category').value;
+  $('fEvent').value=$('eventName').value.trim();
+  // Kirim hanya base64 tanpa prefix data:image/jpeg;base64,
+  $('fPhoto').value=photoDataUrl.split(',')[1] || '';
+  $('fLat').value=gps.latitude;$('fLng').value=gps.longitude;$('fAccuracy').value=gps.accuracy;
+  $('uploadForm').action=APPS_SCRIPT_URL;
+  $('uploadForm').submit();
+};
+
+window.addEventListener('message',event=>{
+  if(!event.data || event.data.type!=='ABSENSI_SERVER_RESULT')return;
+  const r=event.data.result||{};
+  if(r.ok){
+    setStatus($('message'),r.message+' Waktu: '+r.timestamp+'. Foto: '+r.photoName,'ok');
+    $('submit').textContent='ABSENSI BERHASIL DISIMPAN';
+    $('photoStatus').textContent='Foto sudah tersimpan di Google Drive.';
+    stopCamera();
+  }else{
+    setStatus($('message'),r.message||'Gagal menyimpan absensi.','err');
+    $('submit').textContent='KIRIM ABSENSI';updateReady();
+  }
+});
+window.addEventListener('pagehide',stopCamera);
+</script>
+</body></html>
